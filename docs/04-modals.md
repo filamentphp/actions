@@ -74,6 +74,27 @@ Action::make('updateAuthor')
     })
 ```
 
+### Using the current operation in a modal form
+
+By default, a modal form's operation is the action's name, not the operation of the resource page containing it. For example, `Filament\Actions\EditAction::make()` uses `edit`, while `Filament\Actions\EditAction::make('updateAuthor')` uses `updateAuthor`.
+
+For [nested actions](#opening-another-modal-from-an-extra-footer-action), the operation includes the parent action names, separated by dots. An `edit` action opened inside a `manage` action uses `manage.edit`.
+
+Operation-name conditions match the full string, not an action class or a name suffix. To disable a field in both standalone and nested edit modals, list both operations:
+
+```php
+use Filament\Forms\Components\TextInput;
+
+TextInput::make('reference')
+    ->disabledOn(['edit', 'manage.edit'])
+```
+
+The same matching applies to `hiddenOn()` and `visibleOn()`. These methods also accept a Livewire component class to match the component containing the form, not an action class.
+
+Page actions, table actions, and form component actions have separate operation names. A form component action opened from a field in a page or table action's modal uses only its form component action names, up to that modal's nesting level.
+
+You can read the operation by [injecting `$operation` into a form component's callback](../forms/advanced#injecting-the-current-form-operation), or using `$getContainer()->getOperation()` in its Blade view.
+
 ### Using a wizard as a modal form
 
 You may create a [multistep form wizard](../forms/layout/wizard) inside a modal. Instead of using a `form()`, define a `steps()` array and pass your `Step` objects:
