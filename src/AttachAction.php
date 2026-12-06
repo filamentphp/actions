@@ -7,6 +7,9 @@ use Filament\Actions\Concerns\CanCustomizeProcess;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TableSelect;
+use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
+use Filament\Schemas\Components\StateCasts\OptionsArrayStateCast;
+use Filament\Schemas\Components\StateCasts\OptionStateCast;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Services\RelationshipJoiner;
@@ -15,7 +18,6 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
 use UnitEnum;
 
@@ -23,6 +25,7 @@ use function Filament\Support\apply_search_constraint;
 use function Filament\Support\generate_search_column_expression;
 use function Filament\Support\generate_search_pattern;
 use function Filament\Support\generate_search_term_expression;
+use function Filament\Support\get_query_orders;
 
 class AttachAction extends Action
 {
@@ -91,7 +94,7 @@ class AttachAction extends Action
 
         $this->action(function (array $arguments, array $data, Schema $schema, Table $table): void {
             /** @var BelongsToMany $relationship */
-            $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
             $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
@@ -101,6 +104,11 @@ class AttachAction extends Action
             $record = $relationshipQuery
                 ->{$isMultiple ? 'whereIn' : 'where'}($relationship->getQualifiedRelatedKeyName(), $data['recordId'])
                 ->{$isMultiple ? 'get' : 'first'}();
+
+            if ($isMultiple) {
+                // The query is distinct by its order columns too, so a record may be returned more than once.
+                $record = $record->unique();
+            }
 
             if ($record instanceof Model) {
                 $this->record($record);
@@ -220,7 +228,7 @@ class AttachAction extends Action
 
         $getOptions = function (int $optionsLimit, ?string $search = null, ?array $searchColumns = []) use ($table): array {
             /** @var BelongsToMany $relationship */
-            $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
             $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
             $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table, $search);
@@ -239,7 +247,7 @@ class AttachAction extends Action
                 $isForcedCaseInsensitive = $this->isSearchForcedCaseInsensitive();
 
                 $search = generate_search_term_expression($search, $isForcedCaseInsensitive, $databaseConnection);
-                $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true);
+                $searchPattern = generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection);
                 $searchColumns ??= [$titleAttribute];
 
                 $isFirst = true;
@@ -267,7 +275,7 @@ class AttachAction extends Action
                 (! $this->hasCustomRecordTitle()) &&
                 ($this->hasCustomRecordTitleAttribute() || (! $this->getTable()->hasCustomRecordTitle()))
             ) {
-                if (empty($relationshipQuery->getQuery()->orders)) {
+                if (blank(get_query_orders($relationshipQuery))) {
                     $relationshipQuery->orderBy($titleAttribute);
                 }
 
@@ -281,7 +289,7 @@ class AttachAction extends Action
 
             return $relationshipQuery
                 ->get()
-                ->mapWithKeys(fn (Model $record): array => [$record->{$relatedKeyName} => $this->getRecordTitle($record)])
+                ->mapWithKeys(fn (Model $record): array => [$record->getRawOriginal($relatedKeyName) => $this->getRecordTitle($record)])
                 ->all();
         };
 
@@ -293,29 +301,51 @@ class AttachAction extends Action
             ->getSearchResultsUsing(static fn (Select $component, string $search): array => $getOptions(optionsLimit: $component->getOptionsLimit(), search: $search, searchColumns: $component->getSearchColumns()))
             ->getOptionLabelUsing(function ($value) use ($table): ?string {
                 /** @var BelongsToMany $relationship */
-                $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
 
-                $record = $relationshipQuery->find($value);
+                $record = $relationshipQuery
+                    ->where($relationship->getQualifiedRelatedKeyName(), $value)
+                    ->first();
 
-                return $record ? $this->getRecordTitle($record) : null;
+                // The database may find a record by a value that is not its key, such as `02` for `2`.
+                if ((! $record) || (((string) $record->getRawOriginal($relationship->getRelatedKeyName())) !== ((string) $value))) {
+                    return null;
+                }
+
+                return $this->getRecordTitle($record);
             })
             ->getOptionLabelsUsing(function (array $values) use ($table): array {
                 /** @var BelongsToMany $relationship */
-                $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
 
-                return $relationshipQuery->find($values)
-                    ->mapWithKeys(fn (Model $record): array => [$record->getKey() => $this->getRecordTitle($record)])
+                $relatedKeyName = $relationship->getRelatedKeyName();
+
+                return $relationshipQuery
+                    ->whereIn($relationship->getQualifiedRelatedKeyName(), $values)
+                    ->get()
+                    ->mapWithKeys(fn (Model $record): array => [$record->getRawOriginal($relatedKeyName) => $this->getRecordTitle($record)])
                     ->all();
             })
             ->options(fn (Select $component): ?array => $this->isRecordSelectPreloaded() ? $getOptions(optionsLimit: $component->getOptionsLimit()) : null)
             ->dynamicOptions(fn (): ?bool => $this->isRecordSelectPreloaded() ? null : false)
             ->hiddenLabel();
+
+        $relationship = $table->getRelationship();
+
+        assert($relationship instanceof BelongsToMany);
+
+        // A custom or string related key may be a string column, which some databases can't compare with an integer.
+        if (($relationship->getRelatedKeyName() !== $relationship->getRelated()->getKeyName()) || ($relationship->getRelated()->getKeyType() === 'string')) {
+            $select->stateCast(fn (Select $component): StateCast => $component->isMultiple()
+                ? app(OptionsArrayStateCast::class, ['shouldCastToInteger' => false])
+                : app(OptionStateCast::class, ['shouldCastToInteger' => false]));
+        }
 
         if ($this->modifyRecordSelectUsing) {
             $select = $this->evaluate($this->modifyRecordSelectUsing, [
@@ -348,7 +378,7 @@ class AttachAction extends Action
                 }
 
                 /** @var BelongsToMany $relationship */
-                $relationship = Relation::noConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
 
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
