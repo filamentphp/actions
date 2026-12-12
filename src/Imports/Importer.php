@@ -43,7 +43,7 @@ abstract class Importer
      */
     protected array $data;
 
-    protected ?Model $record;
+    protected ?Model $record = null;
 
     /**
      * @var class-string<Model>|null
@@ -76,7 +76,8 @@ abstract class Importer
      */
     public function __invoke(array $data): void
     {
-        $this->originalData = $this->data = $data;
+        $this->originalData = $data;
+        $this->data = $data;
         $this->record = null;
 
         foreach ($this->getCachedColumns() as $column) {
@@ -88,7 +89,7 @@ abstract class Importer
 
         $this->record = $this->resolveRecord();
 
-        if (! $this->record) {
+        if (! $this->record instanceof Model) {
             return;
         }
 

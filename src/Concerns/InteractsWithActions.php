@@ -61,47 +61,47 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
      */
     #[Url(as: 'action')]
     #[Locked]
-    public $defaultAction = null;
+    public $defaultAction;
 
     /**
      * @var mixed
      */
     #[Url(as: 'actionArguments')]
     #[Locked]
-    public $defaultActionArguments = null;
+    public $defaultActionArguments;
 
     /**
      * @var mixed
      */
     #[Url(as: 'actionContext')]
     #[Locked]
-    public $defaultActionContext = null;
+    public $defaultActionContext;
 
     /**
      * @var mixed
      */
     #[Url(as: 'tableAction')]
     #[Locked]
-    public $defaultTableAction = null;
+    public $defaultTableAction;
 
     /**
      * @var mixed
      */
     #[Url(as: 'tableActionRecord')]
     #[Locked]
-    public $defaultTableActionRecord = null;
+    public $defaultTableActionRecord;
 
     /**
      * @var mixed
      */
     #[Url(as: 'tableActionArguments')]
     #[Locked]
-    public $defaultTableActionArguments = null;
+    public $defaultTableActionArguments;
 
     /** @var mixed */
     #[Url(as: 'actionComponent')]
     #[Locked]
-    public $defaultActionComponent = null;
+    public $defaultActionComponent;
 
     #[Locked]
     public bool $hasDefaultActionMounted = false;
@@ -421,11 +421,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                 if ($hasSchema) {
                     $action->callAfterFormFilled();
                 }
-            } catch (Halt $exception) {
-                $this->unmountAction(cancelParentActions: false);
-
-                return null;
-            } catch (Cancel $exception) {
+            } catch (Halt | Cancel) {
                 $this->unmountAction(cancelParentActions: false);
 
                 return null;
@@ -477,7 +473,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         while (filled($this->mountedActions ?? [])) {
             try {
                 $action = $this->getMountedAction();
-            } catch (ActionNotResolvableException $exception) {
+            } catch (ActionNotResolvableException) {
                 $action = null;
             }
 
@@ -778,7 +774,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         $actionSchema = $action->getSchemaContainer() ?? $action->getSchemaComponent()?->getContainer();
         $schemaToPartiallyRender = null;
 
-        while ($actionSchema !== null) {
+        while ($actionSchema instanceof Schema) {
             if ($actionSchema->shouldPartiallyRender()) {
                 $schemaToPartiallyRender = $actionSchema;
             }
@@ -786,12 +782,12 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             $actionSchema = $actionSchema->getParentComponent()?->getContainer();
         }
 
-        if (! $schemaToPartiallyRender) {
+        if (! $schemaToPartiallyRender instanceof Schema) {
             return;
         }
 
         app(PartialsComponentHook::class)->renderPartial($this, function () use ($schemaToPartiallyRender): array {
-            for ($schema = $schemaToPartiallyRender; $schema !== null; $schema = $schema->getParentComponent()?->getContainer()) {
+            for ($schema = $schemaToPartiallyRender; $schema instanceof Schema; $schema = $schema->getParentComponent()?->getContainer()) {
                 if ($schema->isHidden()) {
                     return [];
                 }
@@ -1037,8 +1033,8 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             if (! array_is_list($this->mountedActions ?? [])) {
                 throw new ActionNotResolvableException('The mounted actions are not a list.');
             }
-
-            $actions = $this->resolvingMountedActions = $this->resolveActions($mountedActions);
+            $actions = $this->resolveActions($mountedActions);
+            $this->resolvingMountedActions = $actions;
 
             // Every entry must be available, even one that would only send an authorization notification. The only
             // exception is the entry `mountAction()` is resolving, which sends its own notification if it is denied.
@@ -1242,15 +1238,15 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
         $returnTypeReflection = $methodReflection->getReturnType();
 
-        if (! $returnTypeReflection) {
+        if (! $returnTypeReflection instanceof \ReflectionType) {
             return null;
         }
 
         $returnTypes = $returnTypeReflection instanceof ReflectionUnionType ? $returnTypeReflection->getTypes() : [$returnTypeReflection];
 
         $hasActionReturnType = collect($returnTypes)
-            ->filter(fn ($returnType) => $returnType instanceof ReflectionNamedType)
-            ->contains(fn (ReflectionNamedType $returnType) => is_a($returnType->getName(), Action::class, allow_string: true));
+            ->filter(fn ($returnType): bool => $returnType instanceof ReflectionNamedType)
+            ->contains(fn (ReflectionNamedType $returnType): bool => is_a($returnType->getName(), Action::class, allow_string: true));
 
         if (! $hasActionReturnType) {
             return null;
@@ -1421,7 +1417,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     {
         try {
             $action = $this->getMountedAction();
-        } catch (ActionNotResolvableException $exception) {
+        } catch (ActionNotResolvableException) {
             $action = null;
         }
 
@@ -1530,7 +1526,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return false;
         }
 
-        for ($component = $action->getSchemaComponent(); $component !== null; $component = $component->getContainer()->getParentComponent()) {
+        for ($component = $action->getSchemaComponent(); $component instanceof Component; $component = $component->getContainer()->getParentComponent()) {
             if ($component->isHidden() || $component->getContainer()->isDirectlyHidden()) {
                 return false;
             }

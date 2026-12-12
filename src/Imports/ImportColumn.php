@@ -105,7 +105,7 @@ class ImportColumn extends Component
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new InvalidArgumentException("Import column of class [$importColumnClass] must have a unique name, passed to the [make()] method.");
+            throw new InvalidArgumentException("Import column of class [{$importColumnClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($importColumnClass, ['name' => $name]);
@@ -347,7 +347,7 @@ class ImportColumn extends Component
             $state = $this->castStateItem($state);
         }
 
-        if ($this->castStateUsing) {
+        if ($this->castStateUsing instanceof Closure) {
             return $this->evaluate($this->castStateUsing, [
                 'originalState' => $originalState,
                 'state' => $state,
@@ -359,7 +359,7 @@ class ImportColumn extends Component
 
     public function fillRecord(mixed $state): void
     {
-        if ($this->fillRecordUsing) {
+        if ($this->fillRecordUsing instanceof Closure) {
             $this->evaluate($this->fillRecordUsing, [
                 'state' => $state,
             ]);
@@ -375,7 +375,7 @@ class ImportColumn extends Component
             return;
         }
 
-        if ($relationship) {
+        if ($relationship instanceof BelongsToMany) {
             return;
         }
 
@@ -386,7 +386,7 @@ class ImportColumn extends Component
 
     public function saveRelationships(mixed $state): void
     {
-        if ($this->saveRelationshipsUsing) {
+        if ($this->saveRelationshipsUsing instanceof Closure) {
             $this->evaluate($this->saveRelationshipsUsing, [
                 'state' => $state,
             ]);
@@ -449,7 +449,7 @@ class ImportColumn extends Component
 
                 $record = $this->resolveRelatedRecord($state);
 
-                if ($record) {
+                if ($record instanceof Model) {
                     return;
                 }
 
@@ -735,7 +735,7 @@ class ImportColumn extends Component
         }
 
         if (! is_a($enum, BackedEnum::class, allow_string: true)) {
-            throw new InvalidArgumentException("Enum [$enum] must be a backed enum.");
+            throw new InvalidArgumentException("Enum [{$enum}] must be a backed enum.");
         }
 
         return $enum;
@@ -873,7 +873,7 @@ class ImportColumn extends Component
 
         return match ($parameterType) {
             Importer::class => [$this->getImporter()],
-            Model::class, $record ? $record::class : null => [$record],
+            Model::class, $record instanceof Model ? $record::class : null => [$record],
             default => parent::resolveDefaultClosureDependencyForEvaluationByType($parameterType),
         };
     }

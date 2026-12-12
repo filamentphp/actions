@@ -5,6 +5,7 @@ namespace Filament\Actions\Concerns;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\Contracts\HasActions;
 use Filament\Support\ArrayRecord;
 use Filament\Support\Contracts\HasLabel;
 use Illuminate\Contracts\Support\Htmlable;
@@ -16,6 +17,7 @@ use UnitEnum;
 
 use function Filament\Support\get_model_label;
 use function Filament\Support\locale_has_pluralization;
+use function Filament\Support\ucwords_for_locale;
 
 trait InteractsWithRecord
 {
@@ -383,7 +385,7 @@ trait InteractsWithRecord
             return $hasActionsLivewire?->getDefaultActionModelLabel($this);
         }
 
-        if ($hasActionsLivewire && ($model === $hasActionsLivewire->getDefaultActionModel($this))) {
+        if ($this instanceof Action && $hasActionsLivewire instanceof HasActions && ($model === $hasActionsLivewire->getDefaultActionModel($this))) {
             return $hasActionsLivewire->getDefaultActionModelLabel($this);
         }
 
@@ -398,7 +400,7 @@ trait InteractsWithRecord
             return null;
         }
 
-        return Str::ucwords($modelLabel);
+        return ucwords_for_locale($modelLabel);
     }
 
     public function getCustomModelLabel(): ?string
@@ -441,7 +443,7 @@ trait InteractsWithRecord
             return null;
         }
 
-        return Str::ucwords($pluralModelLabel);
+        return ucwords_for_locale($pluralModelLabel);
     }
 
     public function getCustomPluralModelLabel(): ?string
