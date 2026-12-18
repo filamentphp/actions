@@ -418,7 +418,7 @@ class Action extends ViewComponent implements Arrayable
 
     protected function getLivewireKey(): ?string
     {
-        if (! ($this->getRecord(withDefault: false) && $this->getTable() instanceof Table)) {
+        if (! $this->getRecord(withDefault: false) || ! $this->getTable() instanceof Table) {
             return null;
         }
 
@@ -1265,7 +1265,11 @@ class Action extends ViewComponent implements Arrayable
 
     public function getClone(): static
     {
-        return clone $this;
+        $clone = clone $this;
+
+        unset($clone->cachedModalActions, $clone->cachedModalFooterActions, $clone->cachedExtraModalFooterActions);
+
+        return $clone;
     }
 
     public function parentAction(?Action $action): static
